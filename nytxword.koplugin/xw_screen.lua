@@ -181,17 +181,47 @@ function XwScreen:paintTo(bb, x, y)
 end
 
 -- Refresh the squares in `changed`, plus the clue bar if the word changed.
+-- Fast path: paint just those squares (and the bar) straight into the screen
+-- buffer and refresh only their area, so typing doesn't repaint the whole
+-- screen. Falls back to a full repaint when something covers this screen
+-- (a dialog) or a tall clue bar overlaps the grid where things changed.
 function XwScreen:refresh(changed)
-    local region = self.grid:region_for(changed or {})
+    changed = changed or {}
+    if self.on_change then self.on_change() end
+    local word_changed = self.model:current_word() ~= self.clue_word
+    local old_top = self:_bar_top()
+    if word_changed then self:_update_clue() end
+    local new_top = self:_bar_top()
+
+    local direct = UIManager:getTopmostVisibleWidget() == self and old_top == new_top
+    if direct and new_top < self.grid.dimen.h then
+        for _, i in ipairs(changed) do
+            local _, cy, _, ch = self.grid:cell_rect(i)
+            if self.grid.dimen.y + cy + ch > new_top then direct = false; break end
+        end
+    end
+
+    if direct then
+        if #changed > 0 then
+            self.grid:paint_cells(Screen.bb, changed)
+            local region = self.grid:region_for(changed)
+            UIManager:setDirty(nil, function() return "ui", region end)
+        end
+        if word_changed then
+            self.clue_bar:paintTo(Screen.bb, 0, new_top)
+            local bar = Geom:new{ x = 0, y = new_top, w = self.dimen.w, h = self.bar_h }
+            UIManager:setDirty(nil, function() return "ui", bar end)
+        end
+        return
+    end
+
+    local region = self.grid:region_for(changed)
     if region then
         UIManager:setDirty(self, function() return "ui", region end)
     end
-    if self.on_change then self.on_change() end
-    if self.model:current_word() ~= self.clue_word then
-        local old_top = self:_bar_top()
-        self:_update_clue()
+    if word_changed then
         -- cover both the old and new bar (a tall bar may have hidden grid rows)
-        local top = math.min(old_top, self:_bar_top())
+        local top = math.min(old_top, new_top)
         local clue_region = Geom:new{ x = 0, y = top, w = self.dimen.w,
             h = self.grid.dimen.h + self.clue_h - top }
         UIManager:setDirty(self, function() return "ui", clue_region end)

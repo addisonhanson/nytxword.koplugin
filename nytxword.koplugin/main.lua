@@ -405,6 +405,27 @@ function NytXword:dev_clue(text)
     self.screen:refresh({})
 end
 
+-- Time a full-screen repaint vs repainting a few squares (ms per call).
+function NytXword:dev_bench()
+    local sc = self.screen
+    if not sc then return "no puzzle open" end
+    local Blitbuffer = require("ffi/blitbuffer")
+    local Screen = require("device").screen
+    local bb = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Screen.bb:getType())
+    local time = require("ui/time")
+    local n = 30
+    local t0 = time.now()
+    for _ = 1, n do sc:paintTo(bb, 0, 0) end
+    local full = time.to_ms(time.now() - t0) / n
+    local w = sc.model:current_word()
+    local cells = { w.cells[1], w.cells[2] or w.cells[1], w.cells[3] or w.cells[1] }
+    t0 = time.now()
+    for _ = 1, n do sc.grid:paint_cells(bb, cells) end
+    local few = time.to_ms(time.now() - t0) / n
+    bb:free()
+    return string.format("full screen %.2f ms, 3 squares %.2f ms", full, few)
+end
+
 function NytXword:dev_close()
     if self.screen then self.screen:close() end
 end

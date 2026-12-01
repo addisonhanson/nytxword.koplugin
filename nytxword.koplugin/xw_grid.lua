@@ -162,7 +162,22 @@ function GridWidget:paintTo(bb, x, y)
     for i = 1, #m.cells do
         self:paint_cell(bb, x, y, i, highlight)
     end
-    -- outer border
+    self:paint_border(bb, x, y)
+end
+
+-- Repaint only the given squares, straight into bb at the grid's last
+-- painted position (used while typing instead of a full repaint).
+function GridWidget:paint_cells(bb, cells)
+    local x, y = self.dimen.x, self.dimen.y
+    local highlight = self.model:highlight_set()
+    for _, i in ipairs(cells) do
+        self:paint_cell(bb, x, y, i, highlight)
+    end
+    self:paint_border(bb, x, y)
+end
+
+function GridWidget:paint_border(bb, x, y)
+    local m = self.model
     local gw, gh = self.cs * m.width, self.cs * m.height
     -- drawn just inside the grid so it is not clipped when the grid is full width
     bb:paintBorder(x + self.ox, y + self.oy, gw, gh, 2, BLACK)
