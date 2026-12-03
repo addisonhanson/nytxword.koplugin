@@ -1,5 +1,6 @@
 --[[
-NYT Crossword plugin: menu entries, downloading, puzzle loading and saving.
+NYT Crossword plugin: start-up and menu entry for the home screen (xw_home.lua),
+downloading, puzzle loading and saving.
 ]]
 
 local DataStorage = require("datastorage")
@@ -25,78 +26,196 @@ NytXword.PUZZLE_DIR = DataStorage:getDataDir() .. "/nytxword"
 local lfs = require("libs/libkoreader-lfs")
 local function lfs_exists(path) return lfs.attributes(path, "mode") == "file" end
 
+local function iso(t) return os.date("%Y-%m-%d", t) end
+
+local function parse_iso(s)
+    local y, mo, d = tostring(s):match("^(%d+)-(%d+)-(%d+)$")
+    if not y then return nil end
+    return os.time{ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = 12 }
+end
+
+
 -- The Crossword tile in the Kindle library (Crossword.sh) creates this file
--- before starting KOReader; seeing it, we open a puzzle straight away.
+-- before starting KOReader; seeing it, we show the Crossword home straight away.
 NytXword.OPEN_FLAG = NytXword.PUZZLE_DIR .. "/open-on-start"
 
-function NytXword:init()
-    self.ui.menu:registerToMainMenu(self)
-    require("xw_dev").start(self)
-    if lfs.attributes(self.OPEN_FLAG, "mode") == "file" then
-        os.remove(self.OPEN_FLAG)
-        UIManager:nextTick(function() self:openRecent() end)
+local Dispatcher = require("dispatcher")
+
+-- Put "NYT Crossword" at the top of the main (last) menu tab, in the file
+-- manager and the reader. The order tables are shared module tables (this is
+-- what KOReader's own ui/plugin/insert_menu does for "More tools"); insert
+-- only once per run. If the user has a custom menu order for that tab, the
+-- entry falls back to its sorting_hint and is appended to the tab instead.
+local function add_to_menu_order()
+    for _, mod in ipairs{ "ui/elements/filemanager_menu_order", "ui/elements/reader_menu_order" } do
+        local ok, order = pcall(require, mod)
+        if ok and type(order) == "table" and type(order.main) == "table" then
+            local present = false
+            for _, id in ipairs(order.main) do
+                if id == "nytxword" then present = true; break end
+            end
+            if not present then
+                table.insert(order.main, 1, "nytxword")
+                table.insert(order.main, 2, "----------------------------")
+            end
+        end
     end
 end
 
--- The puzzle last opened, else the newest saved one.
-function NytXword:openRecent()
-    local last = G_reader_settings:readSetting("nytxword_last")
-    if last and lfs.attributes(last, "mode") == "file" then
-        return self:openPuzzle(last)
+function NytXword:init()
+    add_to_menu_order()
+    self.ui.menu:registerToMainMenu(self)
+    self:onDispatcherRegisterActions()
+    require("xw_dev").start(self)
+
+    -- Show the home screen once per KOReader run: when the Kindle tile asked
+    -- for it, or (setting, default on) on startup in the file manager. Plugin
+    -- instances are re-created with every FileManager/ReaderUI, so the "once"
+    -- flag lives on UIManager, which lasts the whole run.
+    local first = not UIManager._nytxword_launched
+    UIManager._nytxword_launched = true
+    local flag = lfs_exists(self.OPEN_FLAG)
+    if flag then os.remove(self.OPEN_FLAG) end
+    local in_fm = self.ui.document == nil
+    if flag or (first and in_fm and G_reader_settings:nilOrTrue("nytxword_start_home")) then
+        UIManager:nextTick(function() self:showHome() end)
     end
-    local names = self:listPuzzles()
-    if names[1] then
-        return self:openPuzzle(self.PUZZLE_DIR .. "/" .. names[1])
-    end
-    UIManager:show(InfoMessage:new{
-        text = _("No puzzles yet. Use Tools → NYT Crossword → Latest puzzle."),
+end
+
+function NytXword:onDispatcherRegisterActions()
+    Dispatcher:registerAction("nytxword_home", {
+        category = "none", event = "NytXwordHome",
+        title = _("NYT Crossword"), general = true,
     })
+end
+
+function NytXword:onNytXwordHome()
+    self:showHome()
+    return true
+end
+
+-- Home screen ---------------------------------------------------------------
+-- One home at a time for the whole run (it may outlive the plugin instance
+-- that opened it, e.g. when the reader below it closes).
+
+function NytXword:showHome()
+    local Home = require("xw_home")
+    local cur = UIManager._nytxword_home
+    if cur then
+        cur.plugin = self
+        UIManager:close(cur)
+    end
+    local home = Home:new{ plugin = self }
+    UIManager._nytxword_home = home
+    UIManager:show(home)
+end
+
+function NytXword:closeHome()
+    local home = UIManager._nytxword_home
+    if home then
+        UIManager._nytxword_home = nil
+        UIManager:close(home)
+    end
+end
+
+-- Leave the home for KOReader's file manager.
+function NytXword:goToLibrary()
+    self:closeHome()
+    local ReaderUI = require("apps/reader/readerui")
+    if ReaderUI.instance then
+        ReaderUI.instance:showFileManager()
+    end
+end
+
+function NytXword:showSettings(home)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local function toggle(key, default)
+        local on
+        if default then on = G_reader_settings:nilOrTrue(key)
+        else on = G_reader_settings:isTrue(key) end
+        return (on and "☑ " or "☐ "), function()
+            G_reader_settings:saveSetting(key, not on)
+            UIManager:close(dialog)
+            self:showSettings(home)
+        end
+    end
+    local c1, f1 = toggle("nytxword_start_home", true)
+    local c2, f2 = toggle("nytxword_jump_after_word", false)
+    local title = _("Crossword settings")
+    if not Net.read_token() then
+        title = title .. "\n\n" .. _("No NYT token yet: downloads need your NYT-S cookie in ")
+            .. Net.TOKEN_PATH
+    end
+    dialog = ButtonDialog:new{
+        title = title,
+        title_align = "center",
+        buttons = {
+            { { text = c1 .. _("Open Crossword when KOReader starts"), align = "left", callback = f1 } },
+            { { text = c2 .. _("Jump to next clue after a word"), align = "left", callback = f2 } },
+            { { text = _("Close"), callback = function() UIManager:close(dialog) end } },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+-- The puzzle the home's big card shows: date, and "today", "tomorrow" or
+-- "latest". "Today" is the date in New York, from the UTC clock (so the
+-- Kindle's time zone does not matter). NYT publishes the next day's puzzle
+-- in the evening (10pm ET, 6pm for weekends); the card moves to it once we
+-- know it is out: it is downloaded already, or NYT's latest date (noted
+-- whenever we were online anyway) says so. Opening the home never goes online.
+function NytXword:cardDate()
+    local today = NYT.today()
+    local tomorrow = NYT.add_days(today, 1)
+    local latest = G_reader_settings:readSetting("nytxword_latest")
+    if self:findPuzzle(tomorrow) or latest == tomorrow then return tomorrow, "tomorrow" end
+    -- A clock that is days behind: trust NYT, call it the latest.
+    if type(latest) == "string" and latest > tomorrow then return latest, "latest" end
+    return today, "today"
+end
+
+-- NYT's latest puzzle date (network); remembered for cardDate.
+function NytXword:fetchLatest()
+    local date, err = Net.latest_date()
+    if date then G_reader_settings:saveSetting("nytxword_latest", date) end
+    return date, err
+end
+
+-- File name of the saved puzzle for a date, or nil.
+function NytXword:findPuzzle(date)
+    for _, ext in ipairs{ ".json", ".puz" } do
+        if lfs_exists(self.PUZZLE_DIR .. "/" .. date .. ext) then return date .. ext end
+    end
+end
+
+-- "Name and Name" from a saved NYT puzzle, without decoding the whole file.
+function NytXword:puzzleAuthor(path)
+    if not path:match("%.json$") then return nil end
+    self._authors = self._authors or {}
+    local cached = self._authors[path]
+    if cached ~= nil then return cached or nil end
+    local author = false
+    local f = io.open(path, "rb")
+    if f then
+        local body = f:read("*a")
+        f:close()
+        local list = body:match('"constructors"%s*:%s*%[(.-)%]')
+        if list then
+            local names = {}
+            for n in list:gmatch('"(.-)"') do table.insert(names, n) end
+            if #names > 0 then author = table.concat(names, ", ") end
+        end
+    end
+    self._authors[path] = author
+    return author or nil
 end
 
 function NytXword:addToMainMenu(menu_items)
     menu_items.nytxword = {
         text = _("NYT Crossword"),
-        sorting_hint = "tools",
-        sub_item_table_func = function()
-            local items = {
-                {
-                    text = _("Latest puzzle"),
-                    callback = function() self:online(function() self:getLatest() end) end,
-                },
-                {
-                    text = _("Pick a date…"),
-                    callback = function() self:pickDate() end,
-                },
-                {
-                    text = _("Download last 7 days"),
-                    keep_menu_open = true,
-                    separator = true,
-                    callback = function(touchmenu)
-                        self:online(function()
-                            self:syncRecent(7)
-                            if touchmenu then touchmenu:closeMenu() end
-                        end)
-                    end,
-                },
-            }
-            local names = self:listPuzzles()
-            if #names == 0 then
-                table.insert(items, { text = _("No saved puzzles yet"), enabled = false })
-            end
-            for _, name in ipairs(names) do
-                local path = self.PUZZLE_DIR .. "/" .. name
-                table.insert(items, {
-                    text = self:puzzleLabel(name),
-                    callback = function() self:openPuzzle(path) end,
-                    hold_callback = function(touchmenu)
-                        self:confirmDelete(name, function()
-                            if touchmenu then touchmenu:closeMenu() end
-                        end)
-                    end,
-                })
-            end
-            return items
-        end,
+        sorting_hint = "main",
+        callback = function() self:showHome() end,
     }
 end
 
@@ -117,10 +236,17 @@ function NytXword:puzzleLabel(name)
     return base
 end
 
+-- "2026-12-01.json" -> "Tuesday, December 1, 2026"
+function NytXword:puzzleTitle(name)
+    local t = parse_iso(name:match("^(%d+%-%d+%-%d+)"))
+    if not t then return name end
+    return os.date("%A, %B ", t) .. tonumber(os.date("%d", t)) .. os.date(", %Y", t)
+end
+
 function NytXword:confirmDelete(name, done)
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
-        text = _("Delete this puzzle and its progress?") .. "\n" .. name,
+        text = _("Delete this puzzle and its progress?") .. "\n\n" .. self:puzzleTitle(name),
         ok_text = _("Delete"),
         ok_callback = function()
             local path = self.PUZZLE_DIR .. "/" .. name
@@ -136,14 +262,6 @@ end
 -- Runs fn once Wi-Fi is up (KOReader asks to turn it on if needed).
 function NytXword:online(fn)
     NetworkMgr:runWhenOnline(fn)
-end
-
-local function iso(t) return os.date("%Y-%m-%d", t) end
-
-local function parse_iso(s)
-    local y, mo, d = tostring(s):match("^(%d+)-(%d+)-(%d+)$")
-    if not y then return nil end
-    return os.time{ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = 12 }
 end
 
 -- Turns a network error into something readable.
@@ -193,7 +311,7 @@ end
 
 function NytXword:getLatest()
     local path, err = with_message(_("Getting the latest puzzle…"), function()
-        local date, derr = Net.latest_date()
+        local date, derr = self:fetchLatest()
         if not date then return nil, explain(derr) end
         return self:download(date)
     end)
@@ -204,38 +322,78 @@ function NytXword:getLatest()
     self:openPuzzle(path)
 end
 
-function NytXword:pickDate()
-    local DateTimeWidget = require("ui/widget/datetimewidget")
-    local now = os.date("*t")
-    UIManager:show(DateTimeWidget:new{
-        year = now.year, month = now.month, day = now.day,
-        title_text = _("NYT crossword date"),
-        ok_text = _("Get puzzle"),
-        callback = function(t)
-            local date = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
-            local path = self.PUZZLE_DIR .. "/" .. date .. ".json"
-            if lfs_exists(path) then
-                self:openPuzzle(path)
-                return
-            end
-            self:online(function()
-                local p, err = with_message(_("Downloading ") .. date .. "…", function()
-                    return self:download(date)
-                end)
-                if not p then
-                    UIManager:show(InfoMessage:new{ text = err })
-                    return
-                end
-                self:openPuzzle(p)
-            end)
-        end,
+-- Card tap: open the card's puzzle (see cardDate), downloading it first if
+-- needed. While online, also note NYT's latest date, so the card can move
+-- on to tomorrow's puzzle when it is out. If NYT has nothing for the date
+-- (a wrong clock), get its latest instead.
+function NytXword:openToday(home)
+    local back = home and function() home:rebuild() end
+    local date = self:cardDate()
+    local name = self:findPuzzle(date)
+    if name then return self:openPuzzle(self.PUZZLE_DIR .. "/" .. name, back) end
+    self:online(function()
+        local path, err = with_message(_("Downloading the puzzle…"), function()
+            local p, derr = self:download(date)
+            local latest, lerr = self:fetchLatest()
+            if p or not tostring(derr):match("NYT has no puzzle") then return p, derr end
+            if not latest then return nil, explain(lerr) end
+            return self:download(latest)
+        end)
+        if back then back() end
+        if not path then
+            UIManager:show(InfoMessage:new{ text = err })
+            return
+        end
+        self:openPuzzle(path, back)
+    end)
+end
+
+-- Leave KOReader for the Kindle's own home screen, the way Menu > Exit does:
+-- the file manager (or reader) closes, saving its settings, and KOReader
+-- quits once nothing is left on screen. Puzzle progress is saved first.
+function NytXword:exitKOReader()
+    if self.screen then self.screen:close() end
+    self:closeHome()
+    G_reader_settings:flush()
+    UIManager:broadcastEvent(require("ui/event"):new("Exit"))
+end
+
+-- "Pick a date": a month calendar (xw_calendar.lua), opening on the month of
+-- the home card's date. back: called when the opened puzzle closes (the home
+-- refreshes itself). ym: "YYYY-MM" to show instead (dev hook).
+function NytXword:pickDate(back, ym)
+    local card = self:cardDate()
+    local y, m = tostring(ym or card):match("^(%d+)-(%d+)")
+    local Calendar = require("xw_calendar")
+    -- days after the card's date can't be picked (unless already saved)
+    UIManager:show(Calendar:new{
+        plugin = self,
+        year = tonumber(y), month = tonumber(m),
+        max_date = card, mark_date = card,
+        on_pick = function(date) self:openDate(date, back) end,
     })
 end
 
--- Fetch any of the last `days` puzzles that are missing.
-function NytXword:syncRecent(days)
+-- Open the puzzle for a date, downloading it first if needed.
+function NytXword:openDate(date, back)
+    local name = self:findPuzzle(date)
+    if name then return self:openPuzzle(self.PUZZLE_DIR .. "/" .. name, back) end
+    self:online(function()
+        local p, err = with_message(_("Downloading ") .. date .. "…", function()
+            return self:download(date)
+        end)
+        if not p then
+            UIManager:show(InfoMessage:new{ text = err })
+            return
+        end
+        self:openPuzzle(p, back)
+    end)
+end
+
+-- Fetch any of the last `days` puzzles that are missing; done() afterwards.
+function NytXword:syncRecent(days, done)
     local got, have, failed = 0, 0, {}
-    local latest, err = with_message(_("Checking NYT…"), function() return Net.latest_date() end)
+    local latest, err = with_message(_("Checking NYT…"), function() return self:fetchLatest() end)
     if not latest then
         UIManager:show(InfoMessage:new{ text = explain(err) })
         return
@@ -256,7 +414,8 @@ function NytXword:syncRecent(days)
     end
     local text = string.format(_("Downloaded %d, already had %d."), got, have)
     if #failed > 0 then text = text .. "\n\n" .. table.concat(failed, "\n") end
-    UIManager:show(InfoMessage:new{ text = text })
+    if done then done() end
+    UIManager:show(InfoMessage:new{ text = text, timeout = #failed == 0 and 3 or nil })
 end
 
 -- Puzzle files in PUZZLE_DIR, newest name first.
@@ -317,7 +476,8 @@ function NytXword:writeProgress(path, model)
     os.rename(tmp, path .. ".progress")
 end
 
-function NytXword:openPuzzle(path)
+-- back (optional): called after the puzzle closes, e.g. to refresh the home.
+function NytXword:openPuzzle(path, back)
     local model, err = self:loadPuzzle(path)
     if not model then
         UIManager:show(InfoMessage:new{ text = _("Could not open puzzle: ") .. tostring(err) })
@@ -345,7 +505,16 @@ function NytXword:openPuzzle(path)
             UIManager:scheduleIn(2, save_now)
         end,
         on_save = save_now,
-        on_close = function() save_now(); self.screen = nil end,
+        on_close = function()
+            save_now()
+            self.screen = nil
+            if back then back() end
+        end,
+        on_home = function()
+            -- the close above already refreshes a home opened from (back)
+            local home = UIManager._nytxword_home
+            if not home then self:showHome() elseif not back then home:rebuild() end
+        end,
         on_setting = function(key, value)
             G_reader_settings:saveSetting("nytxword_" .. key, value)
         end,
@@ -366,16 +535,38 @@ function NytXword:dev_tab(step)
     if self.screen then self.screen:refresh(self.screen.model:tab(tonumber(step) or 1)) end
 end
 
--- The "Open puzzle" entries as shown in the menu.
+-- The home screen's puzzle rows: "name state" for the Today card and the
+-- current page of the list.
 function NytXword:dev_list()
-    local menu = {}
-    self:addToMainMenu(menu)
-    local names = {}
-    for _, item in ipairs(menu.nytxword.sub_item_table_func()) do
-        table.insert(names, item.text)
+    local home = UIManager._nytxword_home
+    if not home then return "home not shown" end
+    local out = { home.card_kind .. " " .. home.card_date .. " " .. tostring(home.card_name) }
+    local first = (home.page - 1) * home.per_page + 1
+    for k = first, math.min(#home.names, first + home.per_page - 1) do
+        local st = self:readProgress(self.PUZZLE_DIR .. "/" .. home.names[k]) or {}
+        table.insert(out, string.format("%s %s/%s%s", home.names[k], tostring(st.filled),
+            tostring(st.total), st.solved and " solved" or ""))
     end
-    return table.concat(names, " | ")
+    return table.concat(out, " | ") .. string.format(" (page %d/%d)", home.page, home.pages)
 end
+
+function NytXword:dev_home() self:showHome() end
+function NytXword:dev_home_close() self:closeHome() end
+function NytXword:dev_page(step)
+    local home = UIManager._nytxword_home
+    if home then home:turnPage(tonumber(step) or 1) end
+end
+-- "YYYY-MM": show the calendar on that month (default: the card's month).
+function NytXword:dev_calendar(ym)
+    local home = UIManager._nytxword_home
+    self:pickDate(home and function() home:rebuild() end, ym)
+end
+function NytXword:dev_calendar_close()
+    for _, w in ipairs(UIManager._window_stack) do
+        if w.widget.on_pick then return w.widget:close() end
+    end
+end
+function NytXword:dev_settings() self:showSettings(UIManager._nytxword_home) end
 
 function NytXword:dev_sync(days) self:syncRecent(tonumber(days) or 7) end
 function NytXword:dev_latest() self:getLatest() end

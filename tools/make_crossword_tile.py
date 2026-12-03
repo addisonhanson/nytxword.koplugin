@@ -5,7 +5,7 @@ opens the crossword plugin straight away.
 It copies the pattern of KOReader's own documents/KOReader.sh (a "scriptlet"
 the Kindle shows as a book). Before launching KOReader it creates
 koreader/nytxword/open-on-start; nytxword.koplugin sees that file at startup,
-deletes it and opens the last puzzle.
+deletes it and shows the Crossword home.
 
 Usage: python3 tools/make_crossword_tile.py   (needs Pillow)
 """
@@ -60,7 +60,7 @@ SCRIPT = """#!/bin/sh
 # Icon: data:image/png;base64,{icon}
 # DontUseFBInk
 
-# Ask nytxword.koplugin to open a puzzle as soon as KOReader starts.
+# Ask nytxword.koplugin to show the Crossword home as soon as KOReader starts.
 mkdir -p /mnt/us/koreader/nytxword
 touch /mnt/us/koreader/nytxword/open-on-start
 

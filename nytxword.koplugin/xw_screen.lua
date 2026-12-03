@@ -21,7 +21,8 @@ local CenterContainer = require("ui/widget/container/centercontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
-local Screen = require("device").screen
+local Device = require("device")
+local Screen = Device.screen
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
@@ -42,6 +43,7 @@ end
 local XwScreen = InputContainer:extend{
     model = nil,
     on_close = nil,       -- called after the screen closes
+    on_home = nil,        -- "Crossword home" menu entry (after closing)
     covers_fullscreen = true,
 }
 
@@ -359,7 +361,14 @@ function XwScreen:showMenu()
     local title = nice_date(m.meta.date) or m.meta.title or "Crossword"
     if m.meta.author then title = title .. "\n" .. m.meta.author end
     local jump = m.settings.jump_after_word
-    list(title, {
+    local rows = {}
+    if self.on_home then
+        table.insert(rows, { "Crossword home", function()
+            self:close()
+            self.on_home()
+        end })
+    end
+    for _, r in ipairs{
         { "Rebus", function() self:startRebus() end },
         { "Clue list", function() self:showClues() end },
         { "Check…", function()
@@ -381,12 +390,16 @@ function XwScreen:showMenu()
                 end },
             })
         end },
-        { (jump and "☑" or "☐") .. " Jump to next clue after a word", function()
-            m.settings.jump_after_word = not jump
-            if self.on_setting then self.on_setting("jump_after_word", not jump) end
-        end },
-        { "Close puzzle", function() self:close() end },
-    })
+    } do table.insert(rows, r) end
+    if Device:hasFrontlight() then
+        table.insert(rows, { "Brightness", function() Device:showLightDialog() end })
+    end
+    table.insert(rows, { (jump and "☑" or "☐") .. " Jump to next clue after a word", function()
+        m.settings.jump_after_word = not jump
+        if self.on_setting then self.on_setting("jump_after_word", not jump) end
+    end })
+    table.insert(rows, { "Close puzzle", function() self:close() end })
+    list(title, rows)
 end
 
 -- "incomplete", "wrong" (full but not right) or "solved".

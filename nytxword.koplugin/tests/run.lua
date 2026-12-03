@@ -276,5 +276,22 @@ if from_puz and from_json and from_puz.meta.author == from_json.meta.author then
     end end)
 end
 
+print("New York date")
+group("NYT.today around midnight ET, EST and EDT", function()
+    -- Unix time for a UTC date and hour, without the local time zone
+    local function utc(y, m, d, h)
+        local a = math.floor((14 - m) / 12)
+        local yy, mm = y + 4800 - a, m + 12 * a - 3
+        local jdn = d + math.floor((153 * mm + 2) / 5) + 365 * yy + math.floor(yy / 4)
+            - math.floor(yy / 100) + math.floor(yy / 400) - 32045
+        return (jdn - 2440588) * 86400 + h * 3600
+    end
+    eq(NYT.today(utc(2026, 12, 3, 4)), "2026-12-02", "11pm EST")
+    eq(NYT.today(utc(2026, 12, 3, 5)), "2026-12-03", "midnight EST")
+    eq(NYT.today(utc(2026, 7, 4, 3)), "2026-07-03", "11pm EDT")
+    eq(NYT.today(utc(2026, 7, 4, 4)), "2026-07-04", "midnight EDT")
+    eq(NYT.add_days("2026-12-31", 1), "2027-01-01", "add_days over the year")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

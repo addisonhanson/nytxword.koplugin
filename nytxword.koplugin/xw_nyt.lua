@@ -105,4 +105,32 @@ function NYT.parse(json)
     }
 end
 
+-- Today's date in New York (where NYT dates live), "YYYY-MM-DD", from a Unix
+-- time (default now). Uses only the UTC clock, so a Kindle with the wrong
+-- time zone still gets it right. US daylight time: second Sunday of March
+-- to first Sunday of November (the 2am switch is ignored).
+function NYT.today(now)
+    now = now or os.time()
+    local t = os.date("!*t", now - 5 * 3600)   -- EST
+    local function nth_sunday(month, n)
+        -- weekday of the 1st (1 = Sunday)
+        local first = os.date("!*t", os.time{ year = t.year, month = month, day = 1, hour = 12 }
+            + 0).wday
+        return 1 + (8 - first) % 7 + 7 * (n - 1)
+    end
+    local dst = (t.month > 3 and t.month < 11)
+        or (t.month == 3 and t.day >= nth_sunday(3, 2))
+        or (t.month == 11 and t.day < nth_sunday(11, 1))
+    if dst then t = os.date("!*t", now - 4 * 3600) end
+    return string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+end
+
+-- "YYYY-MM-DD" plus `days`.
+function NYT.add_days(date, days)
+    local y, mo, d = tostring(date):match("^(%d+)-(%d+)-(%d+)$")
+    if not y then return nil end
+    local t = os.time{ year = tonumber(y), month = tonumber(mo), day = tonumber(d) + days, hour = 12 }
+    return os.date("%Y-%m-%d", t)
+end
+
 return NYT

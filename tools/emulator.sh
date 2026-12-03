@@ -5,7 +5,8 @@
 # linux x86_64 release, emulator/home = its data folder.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HOME_DIR="$ROOT/emulator/home"
+# EMU_HOME picks a separate data folder, so several instances can run at once.
+HOME_DIR="${EMU_HOME:-$ROOT/emulator/home}"
 mkdir -p "$HOME_DIR/plugins" "$HOME_DIR/dev" "$HOME_DIR/nytxword"
 ln -sfn "$ROOT/nytxword.koplugin" "$HOME_DIR/plugins/nytxword.koplugin"
 export KO_HOME="$HOME_DIR"

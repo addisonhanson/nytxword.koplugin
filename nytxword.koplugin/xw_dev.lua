@@ -59,6 +59,11 @@ end
 -- talks to the newest instance.
 function Dev.start(plugin)
     if not Dev.enabled() then return end
+    -- KOReader's desktop build reports no frontlight; act like a Kindle that
+    -- has one (the KT4 does), so brightness controls show. Its SDL power
+    -- driver fakes the light.
+    local Device = require("device")
+    if not Device:hasFrontlight() then Device.hasFrontlight = function() return true end end
     -- State lives on UIManager, which outlives reloads of plugin modules.
     local UIManager = require("ui/uimanager")
     UIManager._nytxword_dev_plugin = plugin
