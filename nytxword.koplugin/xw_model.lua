@@ -238,7 +238,8 @@ function Model:jump_to_word(w)
 end
 
 -- Clue-bar arrows: the next (step=1) or previous (step=-1) clue in the same
--- direction, filled or not, wrapping around.
+-- direction that has empty squares, wrapping around. Once every clue in this
+-- direction is filled, steps through them one by one (to review answers).
 function Model:step_word(step)
     local w = self:current_word()
     if not w then return {} end
@@ -248,7 +249,12 @@ function Model:step_word(step)
     end
     for k, x in ipairs(same) do
         if x == w then
-            local target = same[(k - 1 + step) % #same + 1]
+            local target
+            for n = 1, #same do  -- n = #same is the current word itself
+                local c = same[(k - 1 + n * step) % #same + 1]
+                if not self:word_filled(c) then target = c; break end
+            end
+            target = target or same[(k - 1 + step) % #same + 1]
             return set_to_list(self:_goto_word(target))
         end
     end

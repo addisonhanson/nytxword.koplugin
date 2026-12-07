@@ -102,7 +102,7 @@ end
 
 -- Rebuilds the clue bar for the current word, on a light gray bar:
 --   <  12A        clue, centred        >
--- The arrows step to the previous/next clue in the same direction.
+-- The arrows step to the previous/next unfilled clue in the same direction.
 -- Every clue is shown in full: the font shrinks (one line, then two) down to
 -- a minimum size; beyond that the bar gets more lines and grows upward over
 -- the bottom of the grid while that clue is selected.

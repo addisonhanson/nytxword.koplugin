@@ -178,15 +178,15 @@ do
     m:tab(-1)
     eq(m.cursor.cell, idx(2, 1), "shift-tab back")
 
-    -- Clue-bar arrows: next/previous clue in the same direction, wrapping,
-    -- filled or not.
+    -- Clue-bar arrows: next/previous unfilled clue in the same direction,
+    -- wrapping (row 1 is full).
     go(idx(1, 2))
     m:step_word(1)
     eq(m.cursor.cell, idx(2, 1), "arrow -> next across clue (first empty)")
     m:step_word(-1)
-    eq(m.cursor.cell, idx(1, 1), "arrow back -> filled clue, first square")
-    m:step_word(-1)
-    eq(m.cursor.cell, idx(4, 1), "arrow wraps to last across clue")
+    eq(m.cursor.cell, idx(4, 1), "arrow back skips filled row 1, wraps to last")
+    m:step_word(1)
+    eq(m.cursor.cell, idx(2, 1), "arrow forward wraps past filled row 1")
     eq(m.cursor.dir, "across", "arrow keeps direction")
 
     -- jump_after_word setting.
@@ -221,6 +221,12 @@ do
         eq(m2.cells[i].wrong, m.cells[i].wrong, "state wrong " .. i)
     end end)
     eq(m2.cursor.cell, m.cursor.cell, "state cursor")
+
+    -- With the whole grid filled, the arrows step through every clue.
+    m:reveal("puzzle")
+    go(idx(1, 1))
+    m:step_word(1)
+    eq(m.cursor.cell, idx(2, 1), "arrow on a full grid -> next clue")
 end
 
 ------------------------------------------------------------------------------
