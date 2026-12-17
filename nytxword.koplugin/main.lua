@@ -651,6 +651,12 @@ function NytXword:dev_bleed()
     bb:paintRect(bb:getWidth() - 78, 6, 70, 22, Blitbuffer.COLOR_DARK_GRAY)
 end
 
+-- Sleep and wake the way KOReader does on a Kindle with ads.
+function NytXword:dev_sleep(wake)
+    require("device").screen_saver_mode = not wake
+    UIManager:broadcastEvent(require("ui/event"):new(wake and "Resume" or "Suspend"))
+end
+
 -- Check the top of the grid now: the region repaired, and the time it took.
 function NytXword:dev_repair()
     if not self.screen then return "no puzzle open" end

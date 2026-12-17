@@ -438,7 +438,9 @@ end
 local REPAIR_EVERY = 10  -- seconds
 
 function XwScreen:repairTop()
-    if UIManager:getTopmostVisibleWidget() ~= self then return end
+    -- On Kindles with ads, Amazon draws the sleep screen and KOReader shows no
+    -- widget for it, so check the sleep flag too.
+    if Device.screen_saver_mode or UIManager:getTopmostVisibleWidget() ~= self then return end
     local grid, sbb = self.grid, Screen.bb
     local w, h = self.dimen.w, math.floor(self.dimen.h * 0.1)
     if self:_bar_top() < h then return end
@@ -473,11 +475,21 @@ end
 
 function XwScreen:onShow()
     UIManager:setDirty(self, "full")
+    self:_startRepairs()
+end
+
+function XwScreen:_startRepairs()
+    self:_stopRepairs()
     self._repair = function()
         self:repairTop()
         UIManager:scheduleIn(REPAIR_EVERY, self._repair)
     end
     UIManager:scheduleIn(REPAIR_EVERY, self._repair)
+end
+
+function XwScreen:_stopRepairs()
+    if self._repair then UIManager:unschedule(self._repair) end
+    self._repair = nil
 end
 
 function XwScreen:close()
@@ -486,14 +498,18 @@ function XwScreen:close()
     if self.on_close then self.on_close() end
 end
 
--- Save before the Kindle sleeps or KOReader quits.
+-- Save before the Kindle sleeps or KOReader quits, and leave the screen alone
+-- while asleep.
 function XwScreen:onSuspend()
+    self:_stopRepairs()
     if self.on_save then self.on_save() end
 end
+XwScreen.onCloseWidget = XwScreen.onSuspend
 
-function XwScreen:onCloseWidget()
-    if self._repair then UIManager:unschedule(self._repair) end
-    self:onSuspend()
+-- KOReader redraws everything 3 seconds after waking; the first check comes
+-- after that.
+function XwScreen:onResume()
+    self:_startRepairs()
 end
 
 function XwScreen:onClose()
