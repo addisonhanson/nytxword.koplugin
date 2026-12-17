@@ -250,6 +250,13 @@ function NytXword:confirmDelete(name, done)
         ok_text = _("Delete"),
         ok_callback = function()
             local path = self.PUZZLE_DIR .. "/" .. name
+            -- a deleted puzzle still counts for the streak
+            local date = name:match("^(%d+%-%d+%-%d+)%.%w+$")
+            if date and self:isSolved(date) then
+                local kept = G_reader_settings:readSetting("nytxword_solved", {})
+                kept[date] = true
+                G_reader_settings:saveSetting("nytxword_solved", kept)
+            end
             os.remove(path)
             os.remove(path .. ".progress")
             if done then done() end
@@ -454,6 +461,24 @@ function NytXword:readProgress(path)
     return ok and type(data) == "table" and data or nil
 end
 
+-- Was the puzzle of this date solved? Looks for the flag in the progress file
+-- without decoding it, as a long streak checks many files.
+function NytXword:isSolved(date)
+    local kept = G_reader_settings:readSetting("nytxword_solved")
+    if kept and kept[date] then return true end
+    local name = self:findPuzzle(date)
+    local f = name and io.open(self.PUZZLE_DIR .. "/" .. name .. ".progress", "rb")
+    if not f then return false end
+    local body = f:read("*a")
+    f:close()
+    return body:find('"solved"%s*:%s*true') ~= nil
+end
+
+-- Number of daily puzzles in a row solved (see NYT.streak).
+function NytXword:streak()
+    return NYT.streak(self:cardDate(), NYT.today(), function(d) return self:isSolved(d) end)
+end
+
 function NytXword:writeProgress(path, model)
     local state = model:get_state()
     local filled, total = 0, 0
@@ -588,10 +613,11 @@ function NytXword:dev_fill_but_one()
     return m.cells[m.cursor.cell].solution
 end
 
--- Replace the current clue's text (to test very long clues).
+-- Replace the current clue's text, which may have <i> (to test clue layout).
 function NytXword:dev_clue(text)
     if not self.screen then return "no puzzle open" end
-    self.screen.model:current_word().text = text or ""
+    local w = self.screen.model:current_word()
+    w.text, w.runs = NYT.parse_markup(text or "")
     self.screen.clue_word = nil
     self.screen:refresh({})
 end
@@ -615,6 +641,10 @@ function NytXword:dev_bench()
     local few = time.to_ms(time.now() - t0) / n
     bb:free()
     return string.format("full screen %.2f ms, 3 squares %.2f ms", full, few)
+end
+
+function NytXword:dev_clues()
+    if self.screen then self.screen:showClues() end
 end
 
 function NytXword:dev_close()

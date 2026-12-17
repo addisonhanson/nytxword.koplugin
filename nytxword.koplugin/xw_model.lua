@@ -14,7 +14,8 @@ or
     wrong    = true | nil,       -- marked by Check; cleared on edit
   }
 
-A word is { dir = "across"|"down", label = "12", text = "clue", cells = {i,...} }.
+A word is { dir = "across"|"down", label = "12", text = "clue", cells = {i,...} },
+plus runs = { { text =, italic = }, ... } when the clue has italics.
 Words come from the source (NYT gives each clue's cells) or from
 Model.number_grid for formats that only give a grid (.puz).
 ]]

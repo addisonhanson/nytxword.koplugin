@@ -3,7 +3,7 @@ Crossword home screen: the plugin's main page.
 
   Crossword                              [gear]
   +------------------------------------------+
-  | TODAY  (or TOMORROW)                     |
+  | TODAY  (or TOMORROW)        5 day streak |
   | Wednesday                                |
   | December 2, 2026 · Constructor           |
   | [=========-------------]   40%           |
@@ -268,10 +268,25 @@ function Home:buildToday()
         end
     end
 
+    -- "TODAY" on the left, the streak (if any) on the right
+    local top = TextWidget:new{ text = kicker, face = face("smallinfofontbold", 15),
+        fgcolor = GRAY, padding = 0 }
+    local streak = p:streak()
+    if streak > 0 then
+        local label = TextWidget:new{ text = string.format(_("%d day streak"), streak),
+            face = face("smallinfofontbold", 17), padding = 0 }
+        local h = label:getSize().h
+        local label_w = label:getSize().w
+        top = HorizontalGroup:new{
+            align = "center",
+            LeftContainer:new{ dimen = Geom:new{ w = content_w - label_w, h = h }, top },
+            label,
+        }
+    end
+
     local inner = VerticalGroup:new{
         align = "left",
-        TextWidget:new{ text = kicker, face = face("smallinfofontbold", 15),
-            fgcolor = GRAY, padding = 0 },
+        top,
         VerticalSpan:new{ width = 4 },
         TextWidget:new{ text = os.date("%A", t), face = face("tfont", 36),
             bold = true, padding = 0, max_width = content_w },

@@ -31,14 +31,16 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 
 local GridWidget = require("xw_grid")
 local Keyboard = require("xw_keyboard")
+local RichText = require("xw_richtext")
 local ClueList = require("xw_cluelist")
 
 local CLUE_BG = Blitbuffer.COLOR_GRAY_E
 
-local function face_px(name, px)
+local function size_px(px)
     local scale = Screen:scaleBySize(1000) / 1000
-    return Font:getFace(name, math.max(6, math.floor(px / scale + 0.5)))
+    return math.max(6, math.floor(px / scale + 0.5))
 end
+local function face_px(name, px) return Font:getFace(name, size_px(px)) end
 
 local XwScreen = InputContainer:extend{
     model = nil,
@@ -119,31 +121,39 @@ function XwScreen:_update_clue()
     local base_h = self.clue_h - 2
     local MIN_PX = 13
 
+    -- The clue wrapped to the bar's width; RichText if it has italics.
+    local runs = w and w.runs
+    local function wrapped(px)
+        if runs then
+            return RichText:new{ runs = runs, font_size = size_px(px), width = max_w,
+                align = "center" }
+        end
+        return TextBoxWidget:new{
+            text = text, face = face_px("cfont", px), width = max_w,
+            alignment = "center", bgcolor = CLUE_BG,
+        }
+    end
+
     local box
     -- 1. One line, shrinking.
     for px = self.clue_px, MIN_PX, -1 do
-        local t = TextWidget:new{ text = text, face = face_px("cfont", px) }
-        if t:getSize().w <= max_w then box = t; break end
+        local t = runs and wrapped(px) or TextWidget:new{ text = text, face = face_px("cfont", px) }
+        local fits
+        if runs then fits = #t.lines <= 1 and (not t.lines[1] or t.lines[1].w <= max_w)
+        else fits = t:getSize().w <= max_w end
+        if fits then box = t; break end
         t:free()
     end
     -- 2. Two lines in the normal bar, shrinking.
     if not box then
         for px = self.clue_px, MIN_PX, -1 do
-            local t = TextBoxWidget:new{
-                text = text, face = face_px("cfont", px), width = max_w,
-                alignment = "center", bgcolor = CLUE_BG,
-            }
+            local t = wrapped(px)
             if t:getSize().h <= base_h then box = t; break end
             t:free()
         end
     end
     -- 3. As many lines as it takes, at the minimum size.
-    if not box then
-        box = TextBoxWidget:new{
-            text = text, face = face_px("cfont", MIN_PX), width = max_w,
-            alignment = "center", bgcolor = CLUE_BG,
-        }
-    end
+    if not box then box = wrapped(MIN_PX) end
     local bar_h = math.max(self.clue_h, box:getSize().h + 8)
 
     self.clue_word = w
