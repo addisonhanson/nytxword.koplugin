@@ -557,7 +557,7 @@ function NytXword:dev_type(text)
 end
 
 function NytXword:dev_tab(step)
-    if self.screen then self.screen:refresh(self.screen.model:tab(tonumber(step) or 1)) end
+    if self.screen then self.screen:refresh(self.screen.model:step_word(tonumber(step) or 1)) end
 end
 
 -- The home screen's puzzle rows: "name state" for the Today card and the
@@ -641,6 +641,24 @@ function NytXword:dev_bench()
     local few = time.to_ms(time.now() - t0) / n
     bb:free()
     return string.format("full screen %.2f ms, 3 squares %.2f ms", full, few)
+end
+
+-- Draw over the top corners of the screen, as the Kindle's status bar does.
+function NytXword:dev_bleed()
+    local Blitbuffer = require("ffi/blitbuffer")
+    local bb = require("device").screen.bb
+    bb:paintRect(8, 6, 70, 22, Blitbuffer.COLOR_DARK_GRAY)
+    bb:paintRect(bb:getWidth() - 78, 6, 70, 22, Blitbuffer.COLOR_DARK_GRAY)
+end
+
+-- Check the top of the grid now: the region repaired, and the time it took.
+function NytXword:dev_repair()
+    if not self.screen then return "no puzzle open" end
+    local time = require("ui/time")
+    local t0 = time.now()
+    local region = self.screen:repairTop()
+    return string.format("%s, %.1f ms", region and tostring(region) or "clean",
+        time.to_ms(time.now() - t0))
 end
 
 function NytXword:dev_clues()

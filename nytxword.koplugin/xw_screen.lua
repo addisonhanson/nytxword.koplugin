@@ -104,7 +104,7 @@ end
 
 -- Rebuilds the clue bar for the current word, on a light gray bar:
 --   <  12A        clue, centred        >
--- The arrows step to the previous/next unfilled clue in the same direction.
+-- The arrows step to the previous/next unfilled clue (Across, then Down).
 -- Every clue is shown in full: the font shrinks (one line, then two) down to
 -- a minimum size; beyond that the bar gets more lines and grows upward over
 -- the bottom of the grid while that clue is selected.
@@ -254,8 +254,8 @@ function XwScreen:onTap(_, ges)
         local key = self.keyboard:key_at(p.x, p.y)
         if key then self:press(key) end
     else
-        -- Clue bar: arrows at the edges step through clues in the same
-        -- direction; the middle switches Across/Down, like tapping the
+        -- Clue bar: arrows at the edges step through the unfilled clues,
+        -- Across then Down; the middle switches Across/Down, like tapping the
         -- cursor square.
         if self.rebus then self:finishRebus() end
         if p.x < self.arrow_w then
@@ -431,8 +431,53 @@ function XwScreen:checkSolved()
     end
 end
 
+-- The Kindle's own clock and battery can get drawn over the top of the grid
+-- while KOReader runs, and typing only repaints changed squares, so they would
+-- stay. Every few seconds, compare the top of the screen with what it should
+-- show and repaint just the part that differs (no refresh if nothing does).
+local REPAIR_EVERY = 10  -- seconds
+
+function XwScreen:repairTop()
+    if UIManager:getTopmostVisibleWidget() ~= self then return end
+    local grid, sbb = self.grid, Screen.bb
+    local w, h = self.dimen.w, math.floor(self.dimen.h * 0.1)
+    if self:_bar_top() < h then return end
+    local want = Blitbuffer.new(w, h, sbb:getType())
+    want:setInverse(sbb:getInverse())
+    want:paintRect(0, 0, w, h, Blitbuffer.COLOR_WHITE)
+    local cells = {}
+    for i = 1, #self.model.cells do
+        local _, y = grid:cell_rect(i)
+        if y < h then table.insert(cells, i) end
+    end
+    grid:paint_cells(want, cells)
+
+    local x0, y0, x1, y1
+    for y = 0, h - 1 do
+        for x = 0, w - 1 do
+            if sbb:getPixel(x, y):getColor8().a ~= want:getPixel(x, y):getColor8().a then
+                x0, x1 = math.min(x0 or x, x), math.max(x1 or x, x)
+                y0, y1 = y0 or y, y
+            end
+        end
+    end
+    local region
+    if x0 then
+        region = Geom:new{ x = x0, y = y0, w = x1 - x0 + 1, h = y1 - y0 + 1 }
+        sbb:blitFrom(want, x0, y0, x0, y0, region.w, region.h)
+        UIManager:setDirty(nil, function() return "ui", region end)
+    end
+    want:free()
+    return region
+end
+
 function XwScreen:onShow()
     UIManager:setDirty(self, "full")
+    self._repair = function()
+        self:repairTop()
+        UIManager:scheduleIn(REPAIR_EVERY, self._repair)
+    end
+    UIManager:scheduleIn(REPAIR_EVERY, self._repair)
 end
 
 function XwScreen:close()
@@ -445,7 +490,11 @@ end
 function XwScreen:onSuspend()
     if self.on_save then self.on_save() end
 end
-XwScreen.onCloseWidget = XwScreen.onSuspend
+
+function XwScreen:onCloseWidget()
+    if self._repair then UIManager:unschedule(self._repair) end
+    self:onSuspend()
+end
 
 function XwScreen:onClose()
     self:close()

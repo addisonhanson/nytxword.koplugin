@@ -169,25 +169,26 @@ do
     eq(m.cursor.cell, idx(2, 1), "backspace on empty steps back")
     eq(m.cells[idx(2, 1)].entry, "", "and clears that square")
 
-    -- Tab goes to next word with empty squares (row 2 is now not full).
-    go(idx(1, 1))
-    m:tab()
-    eq(m.cursor.cell, idx(2, 1), "tab -> first empty of next unfilled word")
-    m:tab()
-    eq(m.cursor.cell, idx(3, 1), "tab -> row 3")
-    m:tab(-1)
-    eq(m.cursor.cell, idx(2, 1), "shift-tab back")
-
-    -- Clue-bar arrows: next/previous unfilled clue in the same direction,
-    -- wrapping (row 1 is full).
+    -- Clue-bar arrows: next/previous unfilled clue, Across then Down
+    -- (row 1 is full, rows 2-4 and all columns are not).
     go(idx(1, 2))
     m:step_word(1)
     eq(m.cursor.cell, idx(2, 1), "arrow -> next across clue (first empty)")
-    m:step_word(-1)
-    eq(m.cursor.cell, idx(4, 1), "arrow back skips filled row 1, wraps to last")
     m:step_word(1)
-    eq(m.cursor.cell, idx(2, 1), "arrow forward wraps past filled row 1")
-    eq(m.cursor.dir, "across", "arrow keeps direction")
+    eq(m.cursor.cell, idx(3, 1), "arrow -> row 3")
+    m:step_word(-1)
+    eq(m.cursor.cell, idx(2, 1), "arrow back")
+    go(idx(4, 1))
+    m:step_word(1)
+    eq(m.cursor.dir, "down", "arrow past the last across -> down")
+    eq(m.cursor.cell, idx(2, 1), "at the first down clue's first empty square")
+    m:step_word(-1)
+    eq(m.cursor.dir, "across", "and back to across")
+    eq(m.cursor.cell, idx(4, 1), "at the last across clue")
+    go(idx(2, 4), "down")
+    m:step_word(1)
+    eq(m.cursor.dir, "across", "arrow past the last down -> across")
+    eq(m.cursor.cell, idx(2, 1), "skipping the filled first across")
 
     -- jump_after_word setting.
     m.settings.jump_after_word = true
