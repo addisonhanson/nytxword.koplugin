@@ -1,0 +1,3 @@
+__pycache__/
+# KOReader desktop build and its data (folder or symlink); see tools/emulator.sh
+/emulator
